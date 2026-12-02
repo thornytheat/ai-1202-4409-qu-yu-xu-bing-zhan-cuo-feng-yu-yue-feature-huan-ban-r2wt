@@ -17,8 +17,28 @@
   "half_life": 75,
   "event_horizon": 1800,
   "actions": [
-    "acknowledge"
+    "acknowledge",
+    "fulfilled",
+    "completed",
+    "withdraw"
   ],
+  "fulfillment_kinds": [
+    "fulfilled",
+    "completed",
+    "completion",
+    "performance",
+    "delivered"
+  ],
+  "withdrawal_kinds": [
+    "withdraw",
+    "withdrawal",
+    "retract",
+    "retracted",
+    "revoke",
+    "revoked"
+  ],
+  "fulfillment_horizon": null,
+  "fulfillment_adjudication": "available_shift_first_then_fulfillment",
   "shared_history": false,
   "citations": false,
   "collective_amount": false,

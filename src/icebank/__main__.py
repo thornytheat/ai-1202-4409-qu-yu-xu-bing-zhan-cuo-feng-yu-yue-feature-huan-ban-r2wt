@@ -37,6 +37,9 @@ def parser():
     feedback = commands.add_parser('feedback', help='record an action about a presented result')
     feedback.add_argument('input', type=Path)
     feedback.add_argument('--actor', default='reader')
+    withdraw = commands.add_parser('withdraw', help='withdraw a fulfillment feedback record')
+    withdraw.add_argument('input', type=Path)
+    withdraw.add_argument('--actor', default='reader')
     upload = commands.add_parser('load', help='apply a versioned operational document')
     upload.add_argument('operation', choices=('stage', 'publish', 'restore', 'lexicon', 'restrictions', 'observations'))
     upload.add_argument('input', type=Path)
@@ -83,6 +86,7 @@ def command(args):
     if args.command == 'load':
         return engine.manage(args.operation,payload)
     handler = {'feedback':lambda: engine.feedback(args.actor,payload),
+               'withdraw':lambda: engine.withdraw(args.actor,payload),
                'supply':lambda: engine.search(payload,args.actor)}
     return handler[args.command]()
 

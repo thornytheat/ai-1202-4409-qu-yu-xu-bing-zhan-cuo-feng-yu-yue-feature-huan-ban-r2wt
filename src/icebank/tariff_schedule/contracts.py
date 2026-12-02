@@ -17,14 +17,18 @@ class TariffScheduleLine:
     candidate: TariffScheduleCandidate
     quantity: int
     reason: str
+    fulfillment: dict | None = None
 
     def describe(self):
         ice_station_record = self.candidate.entry
-        return {'identifier': ice_station_record.station_ref, 'title': ice_station_record.dispatch_title, 'source': ice_station_record.source,
+        described = {'identifier': ice_station_record.station_ref, 'title': ice_station_record.dispatch_title, 'source': ice_station_record.source,
                 'district': ice_station_record.cooling_district, 'category': ice_station_record.contract_band, 'quantity': self.quantity,
                 'reason': self.reason, 'capacity': ice_station_record.reservation_places, 'demand_kw': ice_station_record.rated_demand_kw,
                 'until': ice_station_record.service_ends, 'signals': self.candidate.feature.describe(),
                 'retrieval': self.candidate.match.describe()}
+        if self.fulfillment is not None:
+            described['fulfillment'] = self.fulfillment
+        return described
 
 
 @dataclass(frozen=True)
@@ -49,3 +53,4 @@ class TariffScheduleDecisionInput:
     as_of_receipt: str
     events: tuple[dict, ...]
     control: dict
+    fulfillment: object | None = None

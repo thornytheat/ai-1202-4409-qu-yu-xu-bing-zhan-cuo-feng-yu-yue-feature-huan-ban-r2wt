@@ -9,7 +9,7 @@ class TariffScheduleDeskDecision:
     def __init__(self, settings):
         self.settings = settings
 
-    def choose(self, ice_station_entries, ice_station_hits, wattage_signals, inquiry, tariff_window_demand, tariff_window, at, load_slot_events, control=None):
+    def choose(self, ice_station_entries, ice_station_hits, wattage_signals, inquiry, tariff_window_demand, tariff_window, at, load_slot_events, control=None, fulfillment=None):
         by_identifier = {ice_station.station_ref: ice_station for ice_station in ice_station_entries}
         ice_station_candidates = []
         for match in ice_station_hits:
@@ -19,7 +19,7 @@ class TariffScheduleDeskDecision:
                 raise Problem('candidate_context_changed', 'inconsistent catalog, retrieval or feature input', 409)
             ice_station_candidates.append(TariffScheduleCandidate(item, match, wattage_feature))
         environment = TariffScheduleDecisionInput(inquiry, tariff_window_demand, at, tariff_window['limit'], tariff_window['subject'],
-                                    tariff_window['request_id'], tuple(load_slot_events), control or {})
+                                    tariff_window['request_id'], tuple(load_slot_events), control or {}, fulfillment)
         cooling_offer_selection = plan(tuple(ice_station_candidates), environment, self.settings)
         self.validate(cooling_offer_selection, by_identifier, environment)
         cooling_offer_selection.details['allocation_notes'] = explain(cooling_offer_selection, ice_station_candidates, environment)

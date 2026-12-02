@@ -11,6 +11,8 @@ from .capacity_bridge.service import CapacityBridgeObservations, freshness, sele
 from .tariff_schedule.service import TariffScheduleDeskDecision
 from .cooling_offer.contracts import CoolingOfferBinding
 from .cooling_offer.service import CoolingOfferReceipts
+from .fulfillment.service import FulfillmentService
+from .fulfillment.contracts import is_withdrawal_kind
 
 
 
@@ -26,6 +28,7 @@ class SupplyDesk:
         self.features = CapacityBridgeObservations(settings)
         self.decider = TariffScheduleDeskDecision(settings)
         self.receipts = CoolingOfferReceipts(settings)
+        self.fulfillment = FulfillmentService(settings)
         self.experiments = None
         self.commands = {'stage': self.catalog.stage, 'publish': self.catalog.publish, 'restore': self.catalog.restore,
                          'lexicon': self.rewrite.update, 'restrictions': self.policies.update,
@@ -122,9 +125,12 @@ class SupplyDesk:
     def decide_live(self, plant_roster_transaction, tariff_window_demand, tariff_window, live, revisions, now, words, recall, ice_station_entries, values):
         when = tariff_window['at']
         load_slot_events = self.receipts.history(plant_roster_transaction, tariff_window_demand.actor, tariff_window['subject'], when)
+        fulfillment_view = self.fulfillment.collect(plant_roster_transaction, tariff_window_demand.actor,
+                                                   tariff_window['subject'], when)
         trial = self.experiments
         control = trial.assignment(plant_roster_transaction, tariff_window, tariff_window_demand, when, now) if trial else None
-        picked = self.decider.choose(ice_station_entries,recall.matches,values,words,tariff_window_demand,tariff_window,when,load_slot_events,control)
+        picked = self.decider.choose(ice_station_entries,recall.matches,values,words,tariff_window_demand,tariff_window,when,
+                                     load_slot_events,control,fulfillment_view)
         if trial and picked.lines:
             revisions['experiments'] = live['experiments']
             trial.log_display(plant_roster_transaction,control,picked.details['routing'],now)
@@ -139,7 +145,24 @@ class SupplyDesk:
             return self.receipts.recheck(plant_roster_transaction, dispatch_book_result, dispatcher, now, self.catalog, self.policies)
 
     def feedback(self, dispatcher, cooling_offer_form):
+        kind = cooling_offer_form.get('kind') if isinstance(cooling_offer_form, dict) else None
+        operation = cooling_offer_form.get('operation') if isinstance(cooling_offer_form, dict) else None
+        if is_withdrawal_kind(kind, self.settings) or operation == 'withdraw':
+            return self.withdraw(dispatcher, cooling_offer_form)
         with self.ledger.transaction(writing=True) as plant_roster_transaction:
             now = self.clock()
             return self.receipts.feedback(plant_roster_transaction, dispatcher, cooling_offer_form, now, self._live(plant_roster_transaction, now),
                                           lambda dispatch_book_result: self.receipts.recheck(plant_roster_transaction, dispatch_book_result, dispatcher, now, self.catalog, self.policies))
+
+    def withdraw(self, dispatcher, cooling_offer_form):
+        """签发一笔履约反馈撤回；同一撤回标识并发/重试结果一致。"""
+        dispatcher = key(dispatcher, 'actor')
+        with self.ledger.transaction(writing=True) as plant_roster_transaction:
+            now = self.clock()
+            return self.fulfillment.withdraw(plant_roster_transaction, dispatcher, cooling_offer_form, now)
+
+    withdraw_feedback = withdraw
+    retract_feedback = withdraw
+    revoke_feedback = withdraw
+    withdrawal = withdraw
+    record_withdrawal = withdraw

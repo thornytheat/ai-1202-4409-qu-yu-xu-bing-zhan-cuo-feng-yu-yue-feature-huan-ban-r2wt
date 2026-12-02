@@ -43,7 +43,10 @@ class Service(ThreadingHTTPServer):
 
     def routes(self):
         base = ['GET /healthz', 'GET /routes', f'POST {ROOT_ROUTE}', f'GET {ROOT_ROUTE}/receipt?request_id=…',
-                f'POST {ROOT_ROUTE}/feedback', 'GET /api/admin/editions']
+                f'POST {ROOT_ROUTE}/feedback', f'POST {ROOT_ROUTE}/feedback/withdraw',
+                f'POST {ROOT_ROUTE}/feedback/withdrawal', f'POST {ROOT_ROUTE}/feedback/retract',
+                f'POST {ROOT_ROUTE}/feedback/revoke', f'POST {ROOT_ROUTE}/withdraw',
+                f'POST {ROOT_ROUTE}/withdrawal', 'GET /api/admin/editions']
         return base + [f'POST /api/admin/{name}' for name in self.desk.commands]
 
 
@@ -99,6 +102,10 @@ class JSONHandler(BaseHTTPRequestHandler):
             return server.desk.search(self.payload(), server.principal(self.headers.get('Authorization')))
         if found.path == ROOT_ROUTE + '/feedback' and self.command == 'POST':
             return server.desk.feedback(server.principal(self.headers.get('Authorization')), self.payload())
+        if found.path in (ROOT_ROUTE + '/feedback/withdraw', ROOT_ROUTE + '/feedback/withdrawal',
+                          ROOT_ROUTE + '/feedback/retract', ROOT_ROUTE + '/feedback/revoke',
+                          ROOT_ROUTE + '/withdraw', ROOT_ROUTE + '/withdrawal') and self.command == 'POST':
+            return server.desk.withdraw(server.principal(self.headers.get('Authorization')), self.payload())
         if found.path == ROOT_ROUTE + '/receipt' and self.command == 'GET':
             actor = server.principal(self.headers.get('Authorization'))
             parameters = parse_qs(found.query, keep_blank_values=True, max_num_fields=8)

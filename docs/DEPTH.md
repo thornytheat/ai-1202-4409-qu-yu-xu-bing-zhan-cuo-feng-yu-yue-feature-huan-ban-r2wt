@@ -13,6 +13,7 @@
 | M5 特征兼容 | 按采样和到达双时点读取富余千瓦，并提供明确的目录兜底。 | observations | `src/icebank/capacity_bridge/contracts.py` `src/icebank/capacity_bridge/history.py` `src/icebank/capacity_bridge/service.py` | `tests/test_capacity_bridge.py` |
 | M6 业务裁决 | 按照目录、匹配证据和实测信号编排兼容单位换版的供冷预约时段。 | supply | `src/icebank/tariff_schedule/contracts.py` `src/icebank/tariff_schedule/selection.py` `src/icebank/tariff_schedule/service.py` | `tests/test_tariff_schedule.py` |
 | M7 签发和回读 | 生成兼容单位换版的供冷预约时段的可追溯摘要，根据实时生效版本校验反馈与回读。 | receipt、feedback | `src/icebank/cooling_offer/contracts.py` `src/icebank/cooling_offer/audit.py` `src/icebank/cooling_offer/service.py` | `tests/test_cooling_offer.py` |
+| M8 履约反馈与撤回裁决 | 用实际履约反馈决定复约首选放冷班次；晚到撤回生效后剔除原反馈，同笔撤回并发重试一致；回执固化当时履约依据，并按当班可用时段与证据联合裁决两难。 | feedback、withdraw、supply | `src/icebank/fulfillment/contracts.py` `src/icebank/fulfillment/history.py` `src/icebank/fulfillment/adjudication.py` `src/icebank/fulfillment/service.py` `src/icebank/tariff_schedule/selection.py` | `tests/test_fulfillment.py` |
 
 ## 边界与回归验证
 
@@ -28,5 +29,10 @@
 | TRAP-50 | 两个通道原始分数尺度不同 | 原始分值较大的路线盖过其他候选 | 按名次融合并用固定输入对账 | `src/icebank/plant_discovery/matching.py` | `tests/test_plant_discovery.py::TestRecall::test_reciprocal_rank_resists_raw_score_scale` |
 | TRAP-53 | 无关的长查询和当前请求混跑 | 跨请求状态影响当前分数 | 每个查询用自己的词集合与上下文 | `src/icebank/plant_discovery/service.py` | `tests/test_plant_discovery.py::TestRecall::test_prior_query_does_not_change_scores_for_current_request` |
 | TRAP-54 | 更新词典、目录或权限后继续使用旧回执 | 新版本仍返回旧候选或旧证据 | 为索引键和回执绑定上游版本 | `src/icebank/cooling_offer/audit.py` | `tests/test_cooling_offer.py::TestReceipt::test_stale_receipt_rejected_even_on_repeat` |
+| TRAP-58 | 复约仍按原始能耗排序，实际履约记录不影响首选 | 有履约反馈的站不成为复约首选 | 主体履约证据按信任度进入 M6 排序，无历史时走原路径 | `src/icebank/fulfillment/adjudication.py` | `tests/test_fulfillment.py::TestFulfillmentRepeatBooking::test_fulfilled_feedback_decides_repeat_preferred_shift` |
+| TRAP-59 | 晚到撤回生效后旧反馈仍影响新推荐 | 只看撤回到达、不看生效时刻，或撤回后仍把原反馈当依据 | 到达与生效双时钟，生效撤回把目标反馈移出 active 集合 | `src/icebank/fulfillment/history.py` | `tests/test_fulfillment.py::TestFulfillmentRepeatBooking::test_future_effective_withdrawal_does_not_enter_early_decision` |
+| TRAP-60 | 同一笔撤回并发重试产生多条记录或互相覆盖 | 先查后写无事务串行化，或重试响应不一致 | 撤回以 action_id 为主键，写事务内查重+签名对账，并发只留一条 | `src/icebank/fulfillment/service.py` | `tests/test_fulfillment.py::TestFulfillmentRepeatBooking::test_same_withdrawal_concurrent_retries_keep_one_consistent_result` |
+| TRAP-61 | 撤回后回读旧回执，当时履约依据被改写 | 证据实时重算覆盖历史回执 | 签发时把证据快照写入回执，回读只返回固化结果 | `src/icebank/cooling_offer/audit.py` | `tests/test_fulfillment.py::TestFulfillmentRepeatBooking::test_withdrawn_last_feedback_adjudicates_availability_and_keeps_receipt_basis` |
+| TRAP-62 | 首选谷电站最后反馈被撤回：改推有记录的高峰站错过谷电，或维持首选把未知当可靠 | 纯证据重排或无脑保留 | 可用班次类型优先、证据状态显式标注，联合裁决并输出 dilemma 与中文说明 | `src/icebank/fulfillment/adjudication.py` | `tests/test_fulfillment.py::TestFulfillmentRepeatBooking::test_withdrawn_last_feedback_adjudicates_availability_and_keeps_receipt_basis` |
 
 版本、金额和数量均以响应中的来源数据复核。单候选倒排分数与解析式对账，放大一路分数后名次融合结果须保持稳定。

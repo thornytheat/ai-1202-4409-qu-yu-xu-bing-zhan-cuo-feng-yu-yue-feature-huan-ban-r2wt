@@ -1,6 +1,7 @@
 import json
 
 from ..storage import Problem, encoded, fingerprint
+from ..fulfillment.contracts import feedback_extra, is_fulfillment_kind
 from .audit import action_signature, assemble, event_target, occurrences, outcome_view, verified
 from .contracts import CoolingOfferAction
 
@@ -55,7 +56,7 @@ class CoolingOfferReceipts:
         action = CoolingOfferAction.read(raw)
         if self.settings['shared_history'] and dispatcher not in self.settings['feedback_authorities']:
             raise Problem('feedback_authority_required', 'shared attendance requires staff', 403)
-        if action.kind not in self.settings['actions']:
+        if action.kind not in self.settings['actions'] and not is_fulfillment_kind(action.kind, self.settings):
             raise Problem('unknown_feedback', action.kind)
         signature = action_signature(action)
         plant_roster_previous = plant_roster_transaction.action(dispatcher, action.action_id)
@@ -68,7 +69,9 @@ class CoolingOfferReceipts:
             raise Problem('early_feedback', 'feedback cannot precede the decision')
         reserved_amps_target = event_target(answer, action.item_id, action.kind)
         routing = answer['details'].get('routing', {})
+        fulfillment_meta = feedback_extra(raw, action.kind)
         plant_roster_transaction.save_action(dispatcher, action.action_id, action.request_id, reserved_amps_target, action.kind, time,
                        {'signature': signature, 'subject': answer['subject'], 'note': action.note,
-                        'variant': routing.get('variant'), 'experiment': routing.get('name')})
-        return {'action_id': action.action_id, 'recorded_at': time, 'duplicate': False}
+                        'variant': routing.get('variant'), 'experiment': routing.get('name'), **fulfillment_meta})
+        return {'action_id': action.action_id, 'recorded_at': time, 'duplicate': False,
+                'kind': action.kind, 'item_id': reserved_amps_target}

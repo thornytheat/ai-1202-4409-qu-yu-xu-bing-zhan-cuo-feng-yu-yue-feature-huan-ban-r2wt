@@ -68,5 +68,18 @@ def pick_totals(picks):
 
 def outcome_view(picks, tariff_window, plant_roster_data):
     requested = tariff_window.get('demand_kw') or 0
-    return {'kw_margin': {item['identifier']: round(item['signals']['value'] - requested, 6) for item in picks},
-            'available_with_fallback': [item['identifier'] for item in picks if item['signals']['reason']]}
+    summary = {'kw_margin': {item['identifier']: round(item['signals']['value'] - requested, 6) for item in picks},
+               'available_with_fallback': [item['identifier'] for item in picks if item['signals']['reason']]}
+    adjudication = plant_roster_data.get('fulfillment_adjudication') if isinstance(plant_roster_data, dict) else None
+    if adjudication:
+        primary = adjudication.get('primary') or {}
+        summary['preferred_shift'] = {
+            'identifier': primary.get('identifier'),
+            'shift_class': primary.get('shift_class'),
+            'basis_state': primary.get('basis_state'),
+            'reason_code': primary.get('reason_code'),
+            'decision_code': adjudication.get('decision_code'),
+            'explanation': adjudication.get('explanation'),
+            'dilemma': adjudication.get('dilemma'),
+        }
+    return summary

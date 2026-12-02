@@ -3,6 +3,7 @@ from dataclasses import replace
 from itertools import groupby
 from math import log1p
 
+from ..fulfillment.adjudication import adjudicate_order
 from .contracts import TariffScheduleDecision, TariffScheduleLine
 
 
@@ -52,16 +53,35 @@ def plan(ice_station_candidates, view, settings):
 def decide(ice_station_candidates, view, settings):
     requested = view.demand.rated_demand_kw or 0
     eligible = [item for item in ice_station_candidates if item.feature.value >= requested and item.entry.reservation_places >= view.demand.amount]
+    shortages = len(ice_station_candidates) - len(eligible)
+    fulfillment_view = getattr(view, 'fulfillment', None)
+    if fulfillment_view is not None and fulfillment_view.has_history:
+        return decide_with_fulfillment(eligible, view, settings, requested, shortages)
+
     def energy_cost(item):
         return ('peak' in item.entry.dispatch_flags, item.feature.reason is not None, item.feature.value - requested,
                 item.entry.service_ends)
 
     proposals = ordered(eligible, energy_cost)
-    shortages = len(ice_station_candidates) - len(eligible)
     return TariffScheduleDecision(placed(proposals, view.limit, view.demand.amount, 'verified_surplus_window'),
                     'cooling_window_offered' if proposals else 'capacity_shortage',
                     reasons={'insufficient_kw_or_slots': shortages},
                     details={'requested_kw': requested, 'fallback_policy': 'conservative_catalog_surplus'})
+
+
+def decide_with_fulfillment(eligible, view, settings, requested, shortages):
+    """复约裁决：当班可用时段与有效履约依据联合排序，撤回记录已在证据层剔除。"""
+    ordered_candidates, basis_by_ref, adjudication = adjudicate_order(eligible, view.fulfillment, requested)
+    lines = []
+    for candidate in ordered_candidates[:view.limit]:
+        basis = basis_by_ref[candidate.station_ref]
+        lines.append(TariffScheduleLine(candidate, view.demand.amount, basis['line_reason'], basis['fulfillment']))
+    return TariffScheduleDecision(tuple(lines),
+                    'cooling_window_offered' if lines else 'capacity_shortage',
+                    reasons={'insufficient_kw_or_slots': shortages},
+                    details={'requested_kw': requested, 'fallback_policy': 'conservative_catalog_surplus',
+                             'fulfillment': view.fulfillment.describe(),
+                             'fulfillment_adjudication': adjudication})
 
 
 def explain(plan, ice_station_candidates, view):
